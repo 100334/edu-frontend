@@ -471,6 +471,9 @@ toast.error('Could not create PDF');
 
         {activeTab !== 'overview' && (
           <section className="overflow-hidden rounded-[26px] border border-[#D3EEEE] bg-white shadow-[0_8px_28px_rgba(0,91,96,0.08)]">
+            {activeTab === 'library' ? (
+              <Library />
+            ) : (
             <div className="flex items-center gap-3 border-b border-[#D8EEEE] bg-gradient-to-r from-[#E7F8F7] to-[#F7FCFA] px-4 py-4">
               <button
                 type="button"
@@ -587,7 +590,6 @@ toast.error('Could not create PDF');
 
               {activeTab === 'library' && <Library />}
 
-              {activeTab === 'attendance' && (
                 <div className="space-y-3">
                   <div className="rounded-2xl border border-[#D5E9E7] bg-gradient-to-r from-[#DDF7F5] to-[#EFFBFA] p-5 text-center shadow-sm">
               <div className="text-4xl font-black text-[#00666B]">{attendanceRate}</div>
@@ -605,6 +607,7 @@ toast.error('Could not create PDF');
                 </div>
               )}
             </div>
+            )} {/* end else (not library) */}
           </section>
         )}
       </main>

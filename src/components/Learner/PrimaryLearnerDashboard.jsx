@@ -396,7 +396,7 @@ const PrimaryLearnerDashboard = () => {
               </h2>
             </div>
 
-                <div className="p-3 sm:p-6">
+                <div className={activeTab === 'library' ? '' : 'p-3 sm:p-6'}>
               {activeTab === 'learn' && (
                 <LearningSpace onStartQuiz={quizId => setShowQuiz(quizId)} />
               )}

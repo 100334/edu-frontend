@@ -955,15 +955,17 @@ export default function UpperFormDashboard() {
               </div>
             </>
           ) : (
+            mainView === 'library' ? (
+              <Library />
+            ) : (
             <div className="p-3 sm:p-4 lg:p-6">
-              {mainView === 'library' ? (
-                <Library />
-              ) : mainView === 'quizzes' ? (
+              {mainView === 'quizzes' ? (
                 <QuizList onStartQuiz={(quizId) => setShowQuiz(quizId)} />
               ) : (
                 <LearningSpace onStartQuiz={(quizId) => setShowQuiz(quizId)} />
               )}
             </div>
+            )
           )}
         </div>
       </main>
