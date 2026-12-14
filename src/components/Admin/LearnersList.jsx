@@ -13,6 +13,7 @@ import {
   CheckCircleIcon,
   NoSymbolIcon,
   PlusCircleIcon,
+  ArrowPathIcon,
 } from '@heroicons/react/24/outline';
 
 const TEAL = '#006770';
@@ -30,6 +31,9 @@ export default function LearnersList() {
   const [searchTerm,       setSearchTerm]       = useState('');
   const [selectedLearner,  setSelectedLearner]  = useState(null);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [showResetModal,   setShowResetModal]   = useState(false);
+  const [resetTarget,      setResetTarget]      = useState(null);  // { id, name }
+  const [resetting,        setResetting]        = useState(false);
 
   const forms    = ['all', ...new Set(learners.map(l => l.form).filter(Boolean))];
   const statuses = ['all', 'Active', 'Inactive', 'Graduated', 'Transferred'];
@@ -130,8 +134,30 @@ export default function LearnersList() {
     }
   };
 
-  const handleDownload = () => {
-    if (!filteredLearners.length) return;
+  const handleResetAttempts = async () => {
+    if (!resetTarget) return;
+    setResetting(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await api.delete(
+        `/api/admin/learners/${resetTarget.id}/attempts`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.data.success) {
+        toast.success(res.data.message || `Quiz attempts reset for ${resetTarget.name}`);
+        setShowResetModal(false);
+        setResetTarget(null);
+      } else {
+        toast.error(res.data.message || 'Reset failed');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to reset attempts');
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const handleDownload = () => {    if (!filteredLearners.length) return;
     const csv = [
       ['Name', 'Registration Number', 'Form'].join(','),
       ...filteredLearners.map(l => [l.name, l.reg_number, l.form].map(v => `"${v ?? ''}"`).join(',')),
@@ -336,11 +362,18 @@ export default function LearnersList() {
                         title="Add quiz wallet credit" aria-label={`Add quiz wallet credit for ${l.name}`}>
                         <PlusCircleIcon className="w-4 h-4" />
                       </button>
+                      <button
+                        onClick={() => { setResetTarget({ id: l.id, name: l.name }); setShowResetModal(true); }}
+                        disabled={actionLoading === l.id}
+                        className="p-1.5 text-violet-500 hover:bg-violet-50 rounded-lg transition disabled:opacity-40"
+                        title="Reset quiz attempts"
+                      >
+                        <ArrowPathIcon className="w-4 h-4" />
+                      </button>
                       <button onClick={() => handleDelete(l.id, l.name)} disabled={actionLoading === l.id}
                         className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition disabled:opacity-40" title="Delete">
                         <TrashIcon className="w-4 h-4" />
-                      </button>
-                    </div>
+                      </button>                    </div>
                   </td>
                 </tr>
               ))}
@@ -382,6 +415,66 @@ export default function LearnersList() {
                   <span className="font-medium text-[#003B46] text-xs">{val}</span>
                 </div>
               ) : null)}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Reset quiz attempts confirmation modal */}
+      {showResetModal && resetTarget && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 bg-violet-600">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center">
+                  <ArrowPathIcon className="w-5 h-5 text-white" />
+                </div>
+                <p className="text-sm font-bold text-white">Reset Quiz Attempts</p>
+              </div>
+              <button
+                onClick={() => { setShowResetModal(false); setResetTarget(null); }}
+                className="p-1 rounded-lg hover:bg-white/10 transition"
+              >
+                <XMarkIcon className="w-4 h-4 text-white/70" />
+              </button>
+            </div>
+            <div className="p-6">
+              <p className="text-sm text-gray-700">
+                This will delete <span className="font-bold">all quiz attempts</span> for{' '}
+                <span className="font-bold text-violet-700">{resetTarget.name}</span>.
+              </p>
+              <p className="mt-2 text-sm text-gray-700">
+                They will be able to retake <span className="font-bold">every quiz</span> from scratch.
+              </p>
+              <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-800">
+                ⚠️ This cannot be undone. All scores, answers, and progress will be permanently removed.
+              </div>
+              <div className="mt-5 flex gap-3">
+                <button
+                  onClick={() => { setShowResetModal(false); setResetTarget(null); }}
+                  className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleResetAttempts}
+                  disabled={resetting}
+                  className="flex-1 py-2.5 rounded-xl bg-violet-600 text-sm font-bold text-white hover:bg-violet-700 transition disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {resetting ? (
+                    <>
+                      <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                      </svg>
+                      Resetting…
+                    </>
+                  ) : (
+                    <>
+                      <ArrowPathIcon className="w-4 h-4" /> Reset All Attempts
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>
