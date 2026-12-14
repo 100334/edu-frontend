@@ -474,6 +474,7 @@ toast.error('Could not create PDF');
             {activeTab === 'library' ? (
               <Library />
             ) : (
+            <>
             <div className="flex items-center gap-3 border-b border-[#D8EEEE] bg-gradient-to-r from-[#E7F8F7] to-[#F7FCFA] px-4 py-4">
               <button
                 type="button"
@@ -607,6 +608,7 @@ toast.error('Could not create PDF');
                 </div>
               )}
             </div>
+            </>
             )} {/* end else (not library) */}
           </section>
         )}
