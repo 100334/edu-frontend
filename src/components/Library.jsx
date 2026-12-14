@@ -3,18 +3,16 @@ import {
   ArrowDownTrayIcon,
   Bars3Icon,
   BookOpenIcon,
-  ChevronDownIcon,
   ChevronLeftIcon,
-  PlusIcon,
+  MagnifyingGlassIcon,
   Squares2X2Icon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 
-// ── Kindle-style generated cover ─────────────────────────────────────────────
-// Colors cycle based on subject name so each subject always gets the same colour
-const COVER_PALETTES = [
+// ── Cover palette ─────────────────────────────────────────────────────────────
+const PALETTES = [
   { bg: '#173D4B', text: '#F8E8C8' },
   { bg: '#8A3D2C', text: '#FFF0D9' },
   { bg: '#3C7050', text: '#F4F3D8' },
@@ -26,60 +24,51 @@ const COVER_PALETTES = [
 ];
 
 function paletteFor(str = '') {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  return COVER_PALETTES[Math.abs(hash) % COVER_PALETTES.length];
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = str.charCodeAt(i) + ((h << 5) - h);
+  return PALETTES[Math.abs(h) % PALETTES.length];
 }
 
-function BookCover({ title = '', subject = '', small = false }) {
+function BookCover({ title = '', subject = '', size = 'md' }) {
   const { bg, text } = paletteFor(subject || title);
+  const fs = size === 'sm' ? '9px' : size === 'lg' ? '14px' : '12px';
+  const sub = size === 'sm' ? '5px' : '6px';
   return (
     <div
-      className="relative flex h-full w-full flex-col justify-between overflow-hidden p-2 shadow-inner"
+      className="relative flex h-full w-full flex-col justify-between overflow-hidden p-2"
       style={{ background: bg, color: text }}
     >
-      {/* Decorative circles */}
-      <div className="absolute -right-6 top-6 h-20 w-20 rounded-full border border-white/20" />
-      <div className="absolute -right-2 top-10 h-12 w-12 rounded-full border border-white/20" />
-
-      <span className="relative text-[5px] font-semibold uppercase tracking-[0.2em] opacity-70">
+      <div className="absolute -right-5 top-5 h-16 w-16 rounded-full border border-white/15" />
+      <div className="absolute -right-2 top-9 h-10 w-10 rounded-full border border-white/15" />
+      <span className="relative text-[5px] font-semibold uppercase tracking-[0.2em] opacity-60">
         Learning Library
       </span>
       <div className="relative z-10">
-        <div
-          className="font-serif font-bold leading-tight"
-          style={{ fontSize: small ? '9px' : '12px' }}
-        >
-          {title}
-        </div>
-        <div className="mt-1 uppercase opacity-70" style={{ fontSize: small ? '5px' : '6px', letterSpacing: '0.15em' }}>
-          {subject}
-        </div>
+        <div className="font-serif font-bold leading-tight" style={{ fontSize: fs }}>{title}</div>
+        <div className="mt-1 uppercase opacity-60" style={{ fontSize: sub, letterSpacing: '0.12em' }}>{subject}</div>
       </div>
-      <div className="relative border-t border-white/25 pt-1 opacity-70" style={{ fontSize: '5px', letterSpacing: '0.15em', textTransform: 'uppercase' }}>
+      <div className="relative border-t border-white/20 pt-1 opacity-50"
+        style={{ fontSize: '5px', letterSpacing: '0.15em', textTransform: 'uppercase' }}>
         Study edition
       </div>
     </div>
   );
 }
 
-// ── Main Library component ────────────────────────────────────────────────────
+// ── Main ──────────────────────────────────────────────────────────────────────
 const Library = () => {
-  const [loading, setLoading]         = useState(true);
-  const [notes, setNotes]             = useState([]);
-  const [section, setSection]         = useState('All');
-  const [search, setSearch]           = useState('');
-  const [view, setView]               = useState('grid');
+  const [loading, setLoading]             = useState(true);
+  const [notes, setNotes]                 = useState([]);
   const [activeSubject, setActiveSubject] = useState(null);
-  const [collections, setCollections] = useState(['My Favourites']);
-  const [newCollection, setNewCollection] = useState('');
-  const [addingCollection, setAddingCollection] = useState(false);
-  const [viewerSrc, setViewerSrc]     = useState(null);
-  const [viewerTitle, setViewerTitle] = useState('');
+  const [search, setSearch]               = useState('');
+  const [view, setView]                   = useState('grid');   // 'grid' | 'list'
+  const [mobileTab, setMobileTab]         = useState('home');   // 'home' | 'subjects' | 'pdfs'
+  const [viewerSrc, setViewerSrc]         = useState(null);
+  const [viewerTitle, setViewerTitle]     = useState('');
+  const [showSearch, setShowSearch]       = useState(false);
 
-  // ── Load from API ─────────────────────────────────────────────────────────
   useEffect(() => {
-    const load = async () => {
+    (async () => {
       setLoading(true);
       try {
         const token = localStorage.getItem('token');
@@ -87,19 +76,11 @@ const Library = () => {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (res.data.success) setNotes(res.data.notes || []);
-      } catch {
-        toast.error('Could not load the Library.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
+      } catch { toast.error('Could not load the Library.'); }
+      finally { setLoading(false); }
+    })();
   }, []);
 
-  // ── Derived counts ────────────────────────────────────────────────────────
-  const pdfCount = notes.filter(n => n.pdf_url).length;
-
-  // ── Subject groups ────────────────────────────────────────────────────────
   const subjectGroups = useMemo(() => {
     const map = {};
     notes.forEach(n => {
@@ -112,309 +93,394 @@ const Library = () => {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [notes]);
 
-  // ── Filtered list (used inside a subject) ─────────────────────────────────
-  const filteredNotes = useMemo(() => {
+  const pdfNotes = useMemo(() => notes.filter(n => n.pdf_url), [notes]);
+
+  const displayNotes = useMemo(() => {
     const term = search.trim().toLowerCase();
-    const pool = activeSubject
-      ? notes.filter(n => (n.subject_name || 'General') === activeSubject)
+    const pool =
+      activeSubject ? notes.filter(n => (n.subject_name || 'General') === activeSubject)
+      : mobileTab === 'pdfs' ? pdfNotes
       : notes;
+    if (!term) return pool;
+    return pool.filter(n =>
+      n.title?.toLowerCase().includes(term) ||
+      n.subject_name?.toLowerCase().includes(term)
+    );
+  }, [notes, activeSubject, mobileTab, pdfNotes, search]);
 
-    return pool.filter(n => {
-      const matchSearch = !term ||
-        n.title?.toLowerCase().includes(term) ||
-        n.subject_name?.toLowerCase().includes(term);
-      const matchSection =
-        section === 'All' ||
-        (section === 'PDFs' && n.pdf_url);
-      return matchSearch && matchSection;
-    });
-  }, [notes, search, section, activeSubject]);
-
-  // ── Actions ───────────────────────────────────────────────────────────────
   const openFile = (note) => {
-    if (!note.pdf_url) { toast.error('No file attached to this note.'); return; }
+    if (!note.pdf_url) { toast.error('No file attached.'); return; }
     setViewerSrc(note.pdf_url);
     setViewerTitle(note.title || 'Notes');
   };
 
-  const createCollection = (e) => {
-    e.preventDefault();
-    const val = newCollection.trim();
-    if (!val) return;
-    setCollections(c => [...c, val]);
-    setNewCollection('');
-    setAddingCollection(false);
+  const goBack = () => {
+    if (activeSubject) { setActiveSubject(null); return; }
+    setMobileTab('home');
   };
 
-  // breadcrumb label
-  const breadcrumb = activeSubject ? `Library › ${activeSubject}` : 'Library';
+  const inSubLevel = !!activeSubject;
+  const showingHome = !activeSubject && mobileTab === 'home' && !search;
 
+  // ── RENDER ────────────────────────────────────────────────────────────────
   return (
-    <div className="relative min-h-[560px] w-full overflow-hidden bg-[#EEEEEE] text-[#252525]">
+    <div className="flex flex-col bg-[#EBEBEB] text-[#252525]"
+      style={{ minHeight: 520 }}>
 
-      {/* ── Kindle-style toolbar ─────────────────────────────────────────── */}
-      <div className="flex min-h-[48px] flex-wrap items-center gap-2 border-b border-[#D5D5D5] bg-[#F8F8F8] px-3 py-2">
-        <div className="flex items-center gap-2 text-[#333]">
-          <BookOpenIcon className="h-5 w-5" />
-          <span className="text-[13px] font-semibold">Library</span>
-        </div>
-        <div className="hidden h-6 w-px bg-[#D5D5D5] sm:block" />
-        {/* View toggles */}
-        <div className="flex items-center gap-1">
-          <button onClick={() => setView('grid')} title="Grid view"
-            className={`rounded-md p-1.5 ${view === 'grid' ? 'bg-[#E0E0E0] text-[#176B9B]' : 'text-[#444] hover:bg-[#E7E7E7]'}`}>
-            <Squares2X2Icon className="h-4 w-4" />
+      {/* ── Top bar ──────────────────────────────────────────────────────── */}
+      <div className="flex items-center gap-2 border-b border-[#D0D0D0] bg-[#F7F7F7] px-3 py-2 min-h-[46px]">
+        {/* Back button */}
+        {(inSubLevel || mobileTab !== 'home') ? (
+          <button onClick={goBack}
+            className="flex items-center gap-1 text-[#176B9B] text-[11px] font-semibold shrink-0">
+            <ChevronLeftIcon className="h-4 w-4" />
+            <span className="sm:inline hidden">Back</span>
           </button>
-          <button onClick={() => setView('list')} title="List view"
-            className={`rounded-md p-1.5 ${view === 'list' ? 'bg-[#E0E0E0] text-[#176B9B]' : 'text-[#444] hover:bg-[#E7E7E7]'}`}>
-            <Bars3Icon className="h-4 w-4" />
-          </button>
-        </div>
-        {/* Search */}
-        <label className="relative min-w-[160px] flex-1 sm:max-w-[300px]">
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search titles & subjects…"
-            className="h-[32px] w-full rounded-[3px] border border-[#C9C9C9] bg-white px-3 pr-7 text-[12px] outline-none focus:border-[#8A9DA4]"
-          />
-          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-sm text-[#777]">⌕</span>
-        </label>
-        {/* Breadcrumb on mobile */}
-        {activeSubject && (
-          <button onClick={() => setActiveSubject(null)}
-            className="ml-auto flex items-center gap-1 text-[11px] text-[#176B9B] sm:hidden">
-            <ChevronLeftIcon className="h-3.5 w-3.5" /> Back
-          </button>
+        ) : (
+          <BookOpenIcon className="h-4 w-4 text-[#555] shrink-0" />
         )}
+
+        {/* Title / search */}
+        {showSearch ? (
+          <div className="flex flex-1 items-center gap-2 rounded border border-[#C5C5C5] bg-white px-2 py-1">
+            <input
+              autoFocus
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search titles & subjects…"
+              className="flex-1 text-[12px] outline-none bg-transparent"
+            />
+            <button onClick={() => { setSearch(''); setShowSearch(false); }}
+              className="text-[#999] hover:text-[#333]">
+              <XMarkIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : (
+          <span className="flex-1 truncate text-[13px] font-semibold text-[#333]">
+            {inSubLevel ? activeSubject : mobileTab === 'pdfs' ? 'PDFs' : mobileTab === 'subjects' ? 'Subjects' : 'Library'}
+          </span>
+        )}
+
+        {/* Right controls */}
+        <div className="flex items-center gap-1 shrink-0">
+          {!showSearch && (
+            <button onClick={() => setShowSearch(true)}
+              className="rounded p-1.5 text-[#555] hover:bg-[#E5E5E5]">
+              <MagnifyingGlassIcon className="h-4 w-4" />
+            </button>
+          )}
+          {/* View toggle — only when showing notes */}
+          {(inSubLevel || mobileTab === 'pdfs' || search) && (
+            <>
+              <button onClick={() => setView('grid')}
+                className={`rounded p-1.5 ${view === 'grid' ? 'bg-[#E0E0E0] text-[#176B9B]' : 'text-[#555] hover:bg-[#E5E5E5]'}`}>
+                <Squares2X2Icon className="h-4 w-4" />
+              </button>
+              <button onClick={() => setView('list')}
+                className={`rounded p-1.5 ${view === 'list' ? 'bg-[#E0E0E0] text-[#176B9B]' : 'text-[#555] hover:bg-[#E5E5E5]'}`}>
+                <Bars3Icon className="h-4 w-4" />
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* ── Body ─────────────────────────────────────────────────────────── */}
-      <div className="grid min-h-[510px] grid-cols-1 sm:grid-cols-[140px_minmax(0,1fr)]">
-
-        {/* Left nav */}
-        <aside className="border-b border-[#D5D5D5] bg-[#F5F5F5] px-2 py-3 sm:border-b-0 sm:border-r">
-          <div className="mb-2 flex items-center justify-between px-2">
-            <span className="text-[11px] font-semibold text-[#333]">Library</span>
-            <button onClick={() => { setActiveSubject(null); setSearch(''); }}
-              className="text-xs text-[#777] hover:text-[#333]" title="Reset">⟳</button>
-          </div>
-          <nav className="space-y-[2px]">
-            {[
-              { label: 'All',  count: notes.length },
-              { label: 'PDFs', count: pdfCount },
-            ].map(item => (
-              <button key={item.label} type="button"
-                onClick={() => { setSection(item.label); setActiveSubject(null); }}
-                className={`flex w-full items-center justify-between px-3 py-[7px] text-left text-[11px] rounded-sm transition ${
-                  section === item.label && !activeSubject
-                    ? 'bg-[#176B9B] font-semibold text-white'
+      {/* ── Desktop: sidebar + content ───────────────────────────────────── */}
+      {/* Hidden on mobile (<sm), shown on sm+ */}
+      <div className="hidden sm:grid sm:grid-cols-[140px_minmax(0,1fr)] flex-1">
+        {/* Sidebar */}
+        <aside className="border-r border-[#D0D0D0] bg-[#F5F5F5] px-2 py-3 overflow-y-auto">
+          <p className="mb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-[#888]">Browse</p>
+          <nav className="space-y-[2px] mb-4">
+            {[{ id: 'home', label: 'All', count: notes.length }, { id: 'pdfs', label: 'PDFs', count: pdfNotes.length }].map(item => (
+              <button key={item.id} type="button"
+                onClick={() => { setMobileTab(item.id); setActiveSubject(null); }}
+                className={`flex w-full items-center justify-between rounded-sm px-3 py-1.5 text-[11px] transition ${
+                  mobileTab === item.id && !activeSubject
+                    ? 'bg-[#176B9B] text-white font-semibold'
                     : 'text-[#333] hover:bg-[#E5E5E5]'
                 }`}>
                 <span>{item.label}</span>
-                <span className={section === item.label && !activeSubject ? 'text-white/80' : 'text-[#777]'}>
-                  {item.count}
-                </span>
+                <span className="opacity-70">{item.count}</span>
               </button>
             ))}
           </nav>
-
-          {/* Subject list */}
-          <div className="mb-1 mt-4 px-2">
-            <span className="text-[11px] font-semibold text-[#333]">Subjects</span>
-          </div>
+          <p className="mb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-[#888]">Subjects</p>
           <div className="space-y-[2px]">
-            {subjectGroups.map(group => (
-              <button key={group.name} type="button"
-                onClick={() => { setActiveSubject(group.name); setSection('All'); }}
-                className={`flex w-full items-center justify-between px-3 py-[7px] text-left text-[10px] rounded-sm transition ${
-                  activeSubject === group.name
-                    ? 'bg-[#176B9B] font-semibold text-white'
+            {subjectGroups.map(g => (
+              <button key={g.name} type="button"
+                onClick={() => { setActiveSubject(g.name); setMobileTab('home'); }}
+                className={`flex w-full items-center justify-between rounded-sm px-3 py-1.5 text-[10px] transition ${
+                  activeSubject === g.name
+                    ? 'bg-[#176B9B] text-white font-semibold'
                     : 'text-[#444] hover:bg-[#E5E5E5]'
                 }`}>
-                <span className="truncate">{group.name}</span>
-                <span className={activeSubject === group.name ? 'text-white/80' : 'text-[#888]'}>
-                  {group.items.length}
-                </span>
+                <span className="truncate">{g.name}</span>
+                <span className="opacity-70">{g.items.length}</span>
               </button>
             ))}
           </div>
-
-          {/* Collections */}
-          <div className="mb-1 mt-4 flex items-center justify-between px-2">
-            <span className="text-[11px] font-semibold text-[#333]">Collections</span>
-            <button type="button" onClick={() => setAddingCollection(v => !v)}
-              className="text-[#555] hover:text-[#176B9B]" title="Add collection">
-              <PlusIcon className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <div className="space-y-[2px]">
-            {collections.map((col, i) => (
-              <button key={`${col}-${i}`} type="button"
-                className="flex w-full items-center justify-between px-3 py-[7px] text-left text-[10px] text-[#444] hover:bg-[#E5E5E5] rounded-sm">
-                <span className="truncate">{col}</span>
-                <span className="ml-2 text-[#888]">0</span>
-              </button>
-            ))}
-          </div>
-          {addingCollection && (
-            <form onSubmit={createCollection} className="mt-2 px-1">
-              <input value={newCollection} onChange={e => setNewCollection(e.target.value)}
-                placeholder="Collection name" autoFocus
-                className="w-full border border-[#C9C9C9] bg-white px-2 py-1.5 text-[10px] outline-none focus:border-[#8A9DA4]" />
-              <button className="mt-1 w-full bg-[#176B9B] px-2 py-1.5 text-[10px] font-semibold text-white">
-                Create
-              </button>
-            </form>
-          )}
         </aside>
-
-        {/* ── Shelf area ─────────────────────────────────────────────────── */}
-        <main className="min-w-0 bg-[#EEEEEE] px-4 py-4 sm:px-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              {activeSubject && (
-                <button onClick={() => setActiveSubject(null)}
-                  className="hidden sm:flex items-center gap-1 text-[11px] text-[#176B9B] hover:underline">
-                  <ChevronLeftIcon className="h-3.5 w-3.5" /> All subjects
-                </button>
-              )}
-              <span className="text-[11px] text-[#555]">
-                {activeSubject || section}
-                <span className="ml-1 text-[#999]">({filteredNotes.length})</span>
-              </span>
-            </div>
-            <button className="flex items-center gap-1 text-[10px] text-[#555] hover:text-black">
-              Sort by <ChevronDownIcon className="h-3 w-3" />
-            </button>
-          </div>
-
-          {loading ? (
-            <div className="flex h-48 items-center justify-center text-xs text-[#777]">
-              <div className="flex flex-col items-center gap-2">
-                <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#D5D5D5] border-t-[#176B9B]" />
-                Loading library…
-              </div>
-            </div>
-
-          ) : !activeSubject && section === 'All' && search === '' ? (
-            /* ── Subject folder grid ── */
-            <div className="grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-3 md:grid-cols-4">
-              {subjectGroups.length === 0 ? (
-                <div className="col-span-full py-16 text-center text-xs text-[#777]">
-                  No notes in the library yet.
-                </div>
-              ) : subjectGroups.map(group => (
-                <button key={group.name} type="button"
-                  onClick={() => setActiveSubject(group.name)}
-                  className="group mx-auto w-full max-w-[112px] text-left">
-                  {/* Folder cover — made from first note */}
-                  <div className="relative aspect-[2/3] w-full overflow-hidden bg-white shadow-[1px_3px_7px_rgba(0,0,0,0.24)] transition group-hover:-translate-y-1 group-hover:shadow-[2px_6px_12px_rgba(0,0,0,0.25)]">
-                    <BookCover title={group.name} subject={group.name} />
-                    <span className="absolute bottom-1 right-1 rounded-sm bg-black/60 px-1 py-0.5 text-[8px] text-white">
-                      {group.items.length}
-                    </span>
-                  </div>
-                  <span className="mt-2 block truncate text-[10px] font-medium text-[#303030]">{group.name}</span>
-                  <span className="block text-[9px] text-[#777]">{group.items.length} note{group.items.length !== 1 ? 's' : ''}</span>
-                </button>
-              ))}
-            </div>
-
-          ) : filteredNotes.length === 0 ? (
-            <div className="py-16 text-center text-xs text-[#777]">No notes found.</div>
-
-          ) : view === 'grid' ? (
-            /* ── Grid of notes ── */
-            <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-              {filteredNotes.map(note => (
-                <button key={note.id} type="button" onClick={() => openFile(note)}
-                  className="group mx-auto w-full max-w-[112px] text-left">
-                  <div className="relative aspect-[2/3] w-full overflow-hidden bg-white shadow-[1px_3px_7px_rgba(0,0,0,0.24)] transition group-hover:-translate-y-1 group-hover:shadow-[2px_6px_12px_rgba(0,0,0,0.25)]">
-                    <BookCover title={note.title || 'Notes'} subject={note.subject_name || ''} />
-                    {note.pdf_url && (
-                      <span className="absolute bottom-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/65 text-[9px] text-white">
-                        ✓
-                      </span>
-                    )}
-                  </div>
-                  <span className="mt-2 block truncate text-[10px] font-medium text-[#303030]">
-                    {note.title || 'Untitled'}
-                  </span>
-                  <span className="block truncate text-[9px] text-[#777]">
-                    {note.subject_name || 'General'}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-          ) : (
-            /* ── List of notes ── */
-            <div className="divide-y divide-[#DADADA] border-y border-[#DADADA]">
-              {filteredNotes.map(note => (
-                <div key={note.id} className="flex w-full items-center gap-3 py-3">
-                  <div className="h-[66px] w-[44px] shrink-0 overflow-hidden shadow">
-                    <BookCover title={note.title || 'Notes'} subject={note.subject_name || ''} small />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-semibold">{note.title || 'Untitled'}</div>
-                    <div className="mt-0.5 truncate text-[10px] text-[#777]">{note.subject_name || 'General'}</div>
-                    {note.description && (
-                      <div className="mt-0.5 truncate text-[9px] text-[#999]">{note.description}</div>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {note.pdf_url && (
-                      <button onClick={() => openFile(note)}
-                        className="rounded bg-[#176B9B] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#1259831] transition">
-                        View
-                      </button>
-                    )}
-                    {note.pdf_url && (
-                      <a href={note.pdf_url} download target="_blank" rel="noopener noreferrer"
-                        className="text-[#777] hover:text-[#333] transition">
-                        <ArrowDownTrayIcon className="h-4 w-4" />
-                      </a>
-                    )}
-                    {!note.pdf_url && (
-                      <span className="text-[9px] text-[#aaa]">No file</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+        {/* Desktop shelf */}
+        <main className="overflow-y-auto px-5 py-4 bg-[#EBEBEB]">
+          <DesktopShelf
+            loading={loading}
+            showingHome={showingHome}
+            subjectGroups={subjectGroups}
+            setActiveSubject={setActiveSubject}
+            displayNotes={displayNotes}
+            view={view}
+            openFile={openFile}
+            activeSubject={activeSubject}
+            setActiveSubject2={setActiveSubject}
+          />
         </main>
       </div>
 
-      {/* ── PDF Viewer modal ─────────────────────────────────────────────── */}
-      {viewerSrc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6">
-          <div className="flex h-full w-full max-h-[88vh] max-w-4xl flex-col overflow-hidden rounded-xl bg-black shadow-2xl">
-            <div className="flex shrink-0 items-center gap-3 bg-[#1a1a1a] px-4 py-3">
-              <span className="flex-1 truncate text-sm font-medium text-white">{viewerTitle}</span>
-              <a href={viewerSrc} download target="_blank" rel="noopener noreferrer"
-                className="flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition">
-                <ArrowDownTrayIcon className="h-3.5 w-3.5" /> Download
-              </a>
-              <button onClick={() => setViewerSrc(null)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 hover:bg-red-500 transition">
-                <XMarkIcon className="h-4 w-4 text-white" />
+      {/* ── Mobile: full-width content ───────────────────────────────────── */}
+      <div className="sm:hidden flex-1 overflow-y-auto px-3 py-3 bg-[#EBEBEB]">
+        {loading ? (
+          <div className="flex h-48 flex-col items-center justify-center gap-3 text-xs text-[#777]">
+            <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#D5D5D5] border-t-[#176B9B]" />
+            Loading library…
+          </div>
+        ) : showingHome ? (
+          /* ── HOME: subject shelf ── */
+          <div>
+            <p className="mb-3 text-[11px] font-semibold text-[#777]">
+              {subjectGroups.length} subject{subjectGroups.length !== 1 ? 's' : ''}
+            </p>
+            {subjectGroups.length === 0 ? (
+              <div className="py-20 text-center text-xs text-[#888]">No notes uploaded yet.</div>
+            ) : (
+              <div className="grid grid-cols-3 gap-x-3 gap-y-5">
+                {subjectGroups.map(g => (
+                  <button key={g.name} type="button"
+                    onClick={() => setActiveSubject(g.name)}
+                    className="group text-left">
+                    <div className="relative aspect-[2/3] w-full overflow-hidden shadow-[1px_3px_8px_rgba(0,0,0,0.26)] transition-transform group-active:scale-95">
+                      <BookCover title={g.name} subject={g.name} size="md" />
+                      <span className="absolute bottom-1 right-1 rounded-sm bg-black/60 px-1 py-0.5 text-[7px] text-white">
+                        {g.items.length}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 truncate text-[10px] font-semibold text-[#2a2a2a]">{g.name}</p>
+                    <p className="text-[9px] text-[#777]">{g.items.length} note{g.items.length !== 1 ? 's' : ''}</p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : mobileTab === 'subjects' ? (
+          /* ── SUBJECTS list ── */
+          <div className="divide-y divide-[#D8D8D8]">
+            {subjectGroups.map(g => (
+              <button key={g.name} type="button"
+                onClick={() => setActiveSubject(g.name)}
+                className="flex w-full items-center gap-3 py-3 text-left active:bg-white/50">
+                <div className="h-14 w-9 shrink-0 overflow-hidden shadow">
+                  <BookCover title={g.name} subject={g.name} size="sm" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-[#1a1a1a]">{g.name}</p>
+                  <p className="text-[10px] text-[#777]">{g.items.length} note{g.items.length !== 1 ? 's' : ''}</p>
+                </div>
+                <ChevronLeftIcon className="h-4 w-4 rotate-180 text-[#AAAAAA]" />
               </button>
-            </div>
-            <div className="flex-1">
-              <iframe
-                src={viewerSrc}
-                className="h-full w-full border-none"
-                title={viewerTitle}
-                allowFullScreen
-              />
-            </div>
+            ))}
+          </div>
+        ) : (
+          /* ── NOTES grid or list (inside subject or PDFs or search) ── */
+          <>
+            <p className="mb-3 text-[11px] text-[#777]">
+              {activeSubject || (mobileTab === 'pdfs' ? 'PDFs' : 'Search results')}
+              <span className="ml-1">({displayNotes.length})</span>
+            </p>
+            {displayNotes.length === 0 ? (
+              <div className="py-16 text-center text-xs text-[#888]">No notes found.</div>
+            ) : view === 'grid' ? (
+              <div className="grid grid-cols-3 gap-x-3 gap-y-5">
+                {displayNotes.map(note => (
+                  <button key={note.id} type="button" onClick={() => openFile(note)}
+                    className="group text-left">
+                    <div className="relative aspect-[2/3] w-full overflow-hidden shadow-[1px_3px_8px_rgba(0,0,0,0.26)] transition-transform group-active:scale-95">
+                      <BookCover title={note.title || 'Notes'} subject={note.subject_name || ''} size="md" />
+                      {note.pdf_url && (
+                        <span className="absolute bottom-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/65 text-[8px] text-white">✓</span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 truncate text-[10px] font-semibold text-[#2a2a2a]">{note.title || 'Untitled'}</p>
+                    <p className="truncate text-[9px] text-[#777]">{note.subject_name || 'General'}</p>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="divide-y divide-[#D8D8D8]">
+                {displayNotes.map(note => (
+                  <div key={note.id} className="flex items-center gap-3 py-3">
+                    <div className="h-14 w-9 shrink-0 overflow-hidden shadow">
+                      <BookCover title={note.title || 'Notes'} subject={note.subject_name || ''} size="sm" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold">{note.title || 'Untitled'}</p>
+                      <p className="mt-0.5 truncate text-[10px] text-[#777]">{note.subject_name || 'General'}</p>
+                    </div>
+                    <div className="flex shrink-0 gap-2">
+                      {note.pdf_url ? (
+                        <>
+                          <button onClick={() => openFile(note)}
+                            className="rounded bg-[#176B9B] px-2.5 py-1 text-[10px] font-semibold text-white">
+                            Open
+                          </button>
+                          <a href={note.pdf_url} download target="_blank" rel="noopener noreferrer"
+                            className="text-[#777]">
+                            <ArrowDownTrayIcon className="h-4 w-4" />
+                          </a>
+                        </>
+                      ) : (
+                        <span className="text-[9px] text-[#aaa]">No file</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* ── Mobile bottom tab bar ────────────────────────────────────────── */}
+      {!inSubLevel && !search && (
+        <div className="sm:hidden flex border-t border-[#D0D0D0] bg-[#F7F7F7]">
+          {[
+            { id: 'home',     label: 'Library',  Icon: BookOpenIcon },
+            { id: 'subjects', label: 'Subjects',  Icon: Squares2X2Icon },
+            { id: 'pdfs',     label: 'PDFs',      Icon: Bars3Icon },
+          ].map(({ id, label, Icon }) => (
+            <button key={id} type="button"
+              onClick={() => { setMobileTab(id); setActiveSubject(null); }}
+              className={`flex flex-1 flex-col items-center gap-0.5 py-2.5 text-[10px] font-semibold transition ${
+                mobileTab === id
+                  ? 'text-[#176B9B] border-t-2 border-[#176B9B] -mt-px bg-white'
+                  : 'text-[#888]'
+              }`}>
+              <Icon className="h-5 w-5" />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* ── PDF viewer ───────────────────────────────────────────────────── */}
+      {viewerSrc && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-black">
+          <div className="flex shrink-0 items-center gap-3 bg-[#1a1a1a] px-4 py-3">
+            <button onClick={() => setViewerSrc(null)}
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 hover:bg-red-500 transition shrink-0">
+              <XMarkIcon className="h-4 w-4 text-white" />
+            </button>
+            <span className="flex-1 truncate text-sm font-medium text-white">{viewerTitle}</span>
+            <a href={viewerSrc} download target="_blank" rel="noopener noreferrer"
+              className="flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition shrink-0">
+              <ArrowDownTrayIcon className="h-3.5 w-3.5" /> Save
+            </a>
+          </div>
+          <div className="flex-1">
+            <iframe src={viewerSrc} className="h-full w-full border-none" title={viewerTitle} allowFullScreen />
           </div>
         </div>
       )}
     </div>
   );
 };
+
+// ── Desktop shelf (reused inside the sm+ grid) ────────────────────────────────
+function DesktopShelf({ loading, showingHome, subjectGroups, setActiveSubject, displayNotes, view, openFile, activeSubject }) {
+  if (loading) {
+    return (
+      <div className="flex h-48 flex-col items-center justify-center gap-2 text-xs text-[#777]">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#D5D5D5] border-t-[#176B9B]" />
+        Loading library…
+      </div>
+    );
+  }
+
+  if (showingHome) {
+    return subjectGroups.length === 0 ? (
+      <div className="py-16 text-center text-xs text-[#888]">No notes uploaded yet.</div>
+    ) : (
+      <div className="grid grid-cols-2 gap-x-5 gap-y-6 md:grid-cols-3 lg:grid-cols-4">
+        {subjectGroups.map(g => (
+          <button key={g.name} type="button" onClick={() => setActiveSubject(g.name)}
+            className="group mx-auto w-full max-w-[112px] text-left">
+            <div className="relative aspect-[2/3] w-full overflow-hidden shadow-[1px_3px_7px_rgba(0,0,0,0.24)] transition group-hover:-translate-y-1 group-hover:shadow-[2px_6px_12px_rgba(0,0,0,0.25)]">
+              <BookCover title={g.name} subject={g.name} />
+              <span className="absolute bottom-1 right-1 rounded-sm bg-black/60 px-1 py-0.5 text-[8px] text-white">{g.items.length}</span>
+            </div>
+            <p className="mt-2 truncate text-[10px] font-medium text-[#303030]">{g.name}</p>
+            <p className="text-[9px] text-[#777]">{g.items.length} note{g.items.length !== 1 ? 's' : ''}</p>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  if (displayNotes.length === 0) {
+    return <div className="py-16 text-center text-xs text-[#888]">No notes found.</div>;
+  }
+
+  if (view === 'grid') {
+    return (
+      <div className="grid grid-cols-2 gap-x-5 gap-y-7 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        {displayNotes.map(note => (
+          <button key={note.id} type="button" onClick={() => openFile(note)}
+            className="group mx-auto w-full max-w-[112px] text-left">
+            <div className="relative aspect-[2/3] w-full overflow-hidden shadow-[1px_3px_7px_rgba(0,0,0,0.24)] transition group-hover:-translate-y-1 group-hover:shadow-[2px_6px_12px_rgba(0,0,0,0.25)]">
+              <BookCover title={note.title || 'Notes'} subject={note.subject_name || ''} />
+              {note.pdf_url && (
+                <span className="absolute bottom-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/65 text-[9px] text-white">✓</span>
+              )}
+            </div>
+            <p className="mt-2 truncate text-[10px] font-medium text-[#303030]">{note.title || 'Untitled'}</p>
+            <p className="truncate text-[9px] text-[#777]">{note.subject_name || 'General'}</p>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="divide-y divide-[#DADADA] border-y border-[#DADADA]">
+      {displayNotes.map(note => (
+        <div key={note.id} className="flex items-center gap-3 py-3">
+          <div className="h-[66px] w-[44px] shrink-0 overflow-hidden shadow">
+            <BookCover title={note.title || 'Notes'} subject={note.subject_name || ''} size="sm" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold">{note.title || 'Untitled'}</p>
+            <p className="mt-0.5 truncate text-[10px] text-[#777]">{note.subject_name || 'General'}</p>
+            {note.description && <p className="mt-0.5 truncate text-[9px] text-[#999]">{note.description}</p>}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {note.pdf_url ? (
+              <>
+                <button onClick={() => openFile(note)}
+                  className="rounded bg-[#176B9B] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#125580] transition">
+                  View
+                </button>
+                <a href={note.pdf_url} download target="_blank" rel="noopener noreferrer"
+                  className="text-[#777] hover:text-[#333] transition">
+                  <ArrowDownTrayIcon className="h-4 w-4" />
+                </a>
+              </>
+            ) : (
+              <span className="text-[9px] text-[#aaa]">No file</span>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default Library;
